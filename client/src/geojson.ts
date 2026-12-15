@@ -1,0 +1,59 @@
+// Minimal GeoJSON geometry types shared by the client (bundled boundary
+// asset + map overlay construction). Coordinates are [lng, lat] pairs,
+// GeoJSON order — the map runtime takes overlay data in GeoJSON form.
+export type GeoJsonGeometry =
+  | { type: "Polygon"; coordinates: number[][][] }
+  | { type: "MultiPolygon"; coordinates: number[][][][] };
+
+/* Railway line geometry from the bundled lines asset (visited-lines.ts):
+   every line is a MultiLineString in [lng, lat] coordinate order. */
+export type GeoJsonLineGeometry = {
+  type: "MultiLineString";
+  coordinates: number[][][];
+};
+
+type RailGeometry = GeoJsonLineGeometry | { type: "LineString"; coordinates: number[][] };
+
+// The bundled Japan rail data includes broken ordinates such as [139, 0]
+// and [10, 35]. Break the line at those points without joining the gap or
+// moving any of its valid vertices. This is independent of the viewport.
+export function drawableRailGeometry(geometry: RailGeometry): RailGeometry {
+  const paths = geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates;
+  const valid = ([lng = NaN, lat = NaN]: number[]) =>
+    lng >= 120 && lng <= 155 && lat >= 15 && lat <= 50;
+  if (paths.every((path) => path.every(valid))) return geometry;
+  const coordinates: number[][][] = [];
+  for (const path of paths) {
+    let run: number[][] = [];
+    for (const point of path) {
+      if (valid(point)) run.push(point);
+      else {
+        if (run.length >= 2) coordinates.push(run);
+        run = [];
+      }
+    }
+    if (run.length >= 2) coordinates.push(run);
+  }
+  return { type: "MultiLineString", coordinates };
+}
+
+/* The line-focus builders (line-geometry.ts) hand in features whose
+   LineString coordinates are readonly [lng, lat] tuples. That is safe
+   to accept here: drawableRailGeometry never mutates its input — it
+   returns the geometry untouched when every vertex is valid and
+   builds fresh arrays when it has to cut. */
+type ReadonlyLineGeometry = {
+  type: "LineString";
+  coordinates: readonly (readonly number[])[];
+};
+
+export function drawableRailFeatures<
+  Feature extends { geometry: RailGeometry | ReadonlyLineGeometry },
+>(
+  features: readonly Feature[],
+) {
+  return features.map((feature) => ({
+    ...feature,
+    geometry: drawableRailGeometry(feature.geometry as RailGeometry),
+  }));
+}

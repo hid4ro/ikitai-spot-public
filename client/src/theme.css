@@ -1,0 +1,493 @@
+@import url('https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap');
+@import "./assets/hatch-maps.css";
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  --font-display: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light dark;
+  --accent-soft: #dcebdd;
+  --float-shadow: 0 2px 6px rgb(28 36 32 / 14%), 0 12px 28px -12px rgb(28 36 32 / 30%);
+  --sheet-shadow: 0 -10px 30px -12px rgb(28 36 32 / 28%);
+  --bg: #f4f6f1;
+  --surface: #fdfefb;
+  --surface-alt: #e9efe4;
+  --text: #1c2420;
+  --dim: #68766b;
+  --border: #d7ded2;
+  --accent: #14532d;
+  --accent-ink: #ffffff;
+  --on-accent: #ffffff;
+  --signal: #ea580c;
+  --signal-bg: #fff1e7;
+  --radius: 10px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-soft: #1f3a26;
+  --float-shadow: 0 2px 6px rgb(0 0 0 / 40%), 0 12px 28px -12px rgb(0 0 0 / 70%);
+  --sheet-shadow: 0 -10px 30px -12px rgb(0 0 0 / 70%);
+  --bg: #101511;
+    --surface: #1a211b;
+    --surface-alt: #242e25;
+    --text: #eef3ec;
+    --dim: #9aa79c;
+    --border: #333d34;
+    --accent: #4ade80;
+    --accent-ink: #0c1a10;
+    --on-accent: #0c1a10;
+    --signal: #fb923c;
+    --signal-bg: #33200f;
+  }
+}
+
+/* Manual theme override (phase 5): the 設定 tab's 表示テーマ control
+   sets data-theme on <html>. The attribute selector outranks the
+   media-query :root above, so an explicit ライト / ダーク wins over
+   the OS setting in both directions; with no attribute (システム連動)
+   the media query decides, exactly as before. Only custom properties
+   change — no element remounts, so in-progress input, the selected
+   spot, and the list filters all survive a switch. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --accent-soft: #dcebdd;
+  --float-shadow: 0 2px 6px rgb(28 36 32 / 14%), 0 12px 28px -12px rgb(28 36 32 / 30%);
+  --sheet-shadow: 0 -10px 30px -12px rgb(28 36 32 / 28%);
+  --bg: #f4f6f1;
+  --surface: #fdfefb;
+  --surface-alt: #e9efe4;
+  --text: #1c2420;
+  --dim: #68766b;
+  --border: #d7ded2;
+  --accent: #14532d;
+  --accent-ink: #ffffff;
+  --on-accent: #ffffff;
+  --signal: #ea580c;
+  --signal-bg: #fff1e7;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --accent-soft: #1f3a26;
+  --float-shadow: 0 2px 6px rgb(0 0 0 / 40%), 0 12px 28px -12px rgb(0 0 0 / 70%);
+  --sheet-shadow: 0 -10px 30px -12px rgb(0 0 0 / 70%);
+  --bg: #101511;
+  --surface: #1a211b;
+  --surface-alt: #242e25;
+  --text: #eef3ec;
+  --dim: #9aa79c;
+  --border: #333d34;
+  --accent: #4ade80;
+  --accent-ink: #0c1a10;
+  --on-accent: #0c1a10;
+  --signal: #fb923c;
+  --signal-bg: #33200f;
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+
+  /* Keyboard focus (phase 5): a clearly visible ring on every
+     focusable element, shown only for keyboard-style focus so mouse
+     and touch users see no change. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Faint survey-contour texture for the radar panel. */
+.contour-bg {
+  background-image:
+    repeating-radial-gradient(circle at 85% 20%, transparent 0, transparent 34px, color-mix(in srgb, currentColor 9%, transparent) 34px, color-mix(in srgb, currentColor 9%, transparent) 35px),
+    repeating-radial-gradient(circle at 85% 20%, transparent 0, transparent 68px, color-mix(in srgb, currentColor 6%, transparent) 68px, color-mix(in srgb, currentColor 6%, transparent) 69px);
+}
+
+@keyframes radar-ping {
+  0% { transform: scale(0.6); opacity: 0.7; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+.radar-ping {
+  animation: radar-ping 1.8s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .radar-ping { animation: none; }
+}
+
+/* Reduced motion, widened (phase 5): on top of the targeted rules
+   (radar ping above, the sheet entrance and the skeleton shimmer
+   below / via motion-safe utilities, the map's own instant camera),
+   every remaining transition and animation — the memo-tease switch's
+   transition-colors / transition-all included — collapses to an
+   instant state change. End states are untouched: selection,
+   highlight, camera destination, and focus land exactly the same,
+   only the travel between states is removed. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Numbered pins on the visited-municipalities map (rendered by the map
+   runtime's marker callback) and the selected-row highlight. */
+.pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+  cursor: pointer;
+}
+.pin--on {
+  background: var(--signal);
+  color: #ffffff;
+}
+.map-selected {
+  background: var(--surface-alt);
+}
+
+/* Spot detail bottom sheet entrance (phase 3): a spring landing with
+   a restrained overshoot. Only below xl — at xl the same element is a
+   static side pane and must not travel. Reduced motion removes the
+   travel entirely; selection, highlight, final position, and focus
+   land exactly the same. */
+@keyframes sheet-in {
+  from { transform: translateY(56px); opacity: 0.35; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (max-width: 1279.98px) {
+  .sheet-slide {
+    animation: sheet-in 0.45s cubic-bezier(0.3, 1.3, 0.45, 1) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-slide { animation: none; }
+}
+
+/* Spot list first-render stagger (subtask 450, design memo): the
+   top rows fade in 30ms apart on the first display only, to lead
+   the eye — the class is removed after 800ms, so polls, paging,
+   and filter changes never replay it. Reduced motion removes the
+   travel entirely; the rows land in place exactly as before. */
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.row-stagger {
+  animation: row-in 0.25s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-stagger { animation: none; }
+}
+
+/* Map fallback fade-in (subtask 1204): when the live map gives up
+   and the stored static image takes its place, the image fades in
+   instead of cutting. The reverse trip — the loading overlay over
+   the live map fading out — is an opacity transition in App.tsx.
+   Reduced motion removes the fade, as with the sheet entrance. */
+@keyframes map-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.map-fade-in {
+  animation: map-fade-in 0.35s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-fade-in { animation: none; }
+}
+
+/* Conquest charts (Recharts): axis tick labels and legend text follow
+   the page theme. Recharts renders ticks as SVG <text> with a default
+   dark fill, which would vanish on the dark surface, so the fill is
+   set from the theme tokens here; series colors themselves are fixed
+   hues chosen to read on both surfaces. */
+.recharts-cartesian-axis-tick text {
+  fill: var(--dim);
+}
+.recharts-legend-item-text {
+  color: var(--text) !important;
+}
+
+/* Ledger row for the municipality the map flew to: a stronger emphasis
+   than the pin-selection highlight. Persistent — it stays until another
+   row is tapped, the map's empty area is tapped, or the row is
+   deleted. */
+.map-focused {
+  background: var(--signal-bg);
+  box-shadow: inset 3px 0 0 var(--signal);
+}
+
+/* The ridden-line counterpart of .map-focused: the emphasis bar
+   and the background tint use the LINE's own color, handed in as
+   the --line-focus-color custom property by the focused row, so
+   selecting a line never repaints its row signal orange
+   (2026-11-25, the reader's request — the same rule as the map's
+   line focus layers). A row whose line color could not be
+   resolved sets no property and falls back to the signal color. */
+.map-focused-line {
+  background: color-mix(in srgb, var(--line-focus-color, var(--signal)) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--line-focus-color, var(--signal));
+}
+
+/* Shared map, sheet, and menu. */
+.map-stage {
+  position: fixed; inset: 0; isolation: isolate; overflow: hidden;
+  --sheet-offset: 50%;
+  --sheet-visible: 50%;
+  --sheet-ease: cubic-bezier(.32,.72,0,1);
+}
+.map-stage[data-level="0"] { --sheet-offset: calc(100% - 80px); --sheet-visible: 80px; }
+.map-stage[data-level="2"] { --sheet-offset: 12%; --sheet-visible: 88%; }
+.map-stage-map { position: absolute; inset: 0; overflow: hidden; background: var(--surface-alt); }
+.map-stage-controls {
+  position: absolute; inset: 0; pointer-events: none;
+  transform: translateY(calc(var(--sheet-offset) - 100%));
+  transition: transform 320ms var(--sheet-ease);
+  z-index: 3;
+}
+.map-stage-controls button { pointer-events: auto; }
+.map-stage-fab {
+  position: absolute; width: 40px; height: 40px; border-radius: 12px;
+  background: var(--surface); box-shadow: var(--float-shadow);
+  display: grid; place-items: center; color: var(--text); z-index: 4;
+}
+.map-stage-fab svg { width: 20px; height: 20px; }
+.map-stage-menu-button { top: 12px; right: 12px; }
+.map-stage-max { right: 12px; bottom: 66px; }
+.map-stage-locate { right: 12px; bottom: 114px; }
+.map-stage-modes {
+  position: absolute; left: 12px; right: 12px; bottom: 12px; height: 44px;
+  border-radius: 14px; background: var(--surface); box-shadow: var(--float-shadow);
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 2px 4px; gap: 2px;
+}
+.map-stage-modes button {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 13px; font-weight: 700; color: var(--dim); border-radius: 10px;
+  min-height: 40px; white-space: nowrap;
+}
+.map-stage-modes svg { width: 16px; height: 16px; }
+.map-stage-modes .on { background: var(--accent); color: var(--accent-ink); }
+.map-stage-sheet {
+  position: absolute; inset: 0; height: 100%; background: var(--bg);
+  border-radius: 20px 20px 0 0; box-shadow: var(--sheet-shadow); z-index: 2;
+  overflow: hidden; display: flex; flex-direction: column;
+  transform: translateY(var(--sheet-offset)); transition: transform 320ms var(--sheet-ease);
+}
+.map-stage-grip { display: grid; place-items: center; min-height: 40px; touch-action: none; width: 100%; flex: none; }
+.map-stage-grip span { width: 40px; height: 5px; border-radius: 3px; background: var(--border); }
+.map-stage-content { overflow: auto; overscroll-behavior: contain; height: calc(var(--sheet-visible) - 40px); padding: 0 16px 16px; }
+.map-stage-peek { display: none; padding: 0 16px; font-size: 14px; }
+.map-stage[data-level="0"] .map-stage-content { display: none; }
+.map-stage[data-level="0"] .map-stage-peek { display: flex; }
+.map-stage-menu {
+  position: fixed; inset: 0; margin: 0; width: 100%; max-width: none; height: 100%; max-height: none;
+  border: 0; padding: 14px 16px; background: var(--bg); color: var(--text); overflow: auto;
+}
+.map-stage-menu[open] { animation: map-stage-menu-in 240ms both; }
+.map-stage-menu::backdrop { background: transparent; }
+@keyframes map-stage-menu-in { from { transform: translateX(100%); } }
+.map-stage-menu header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.map-stage-menu h2 { font-size: 20px; font-weight: 900; }
+.map-stage-close { display: grid; place-items: center; width: 40px; height: 40px; }
+.map-stage-menu-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-bottom: 14px; }
+.map-stage-menu-stats div, .map-stage-menu-group { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.map-stage-menu-stats div { padding: 10px 12px; font-size: 12px; color: var(--dim); }
+.map-stage-menu-stats b { display: block; font-size: 24px; color: var(--text); font-variant-numeric: tabular-nums; }
+.map-stage-menu > p { font-size: 12px; color: var(--dim); margin: 0 0 6px 4px; }
+.map-stage-menu-group { margin-bottom: 12px; overflow: hidden; }
+.map-stage-menu-group button { width: 100%; text-align: start; padding: 6px 14px; min-height: 44px; font-size: 14px; }
+.map-stage-menu-group button + button { border-top: 1px solid var(--border); }
+@media (min-width: 900px) {
+  .map-stage-map { right: 420px; }
+  .map-stage[data-level="0"] .map-stage-map { right: 0; }
+  .map-stage-controls { transform: none; }
+  .map-stage-modes { width: 420px; left: 50%; right: auto; transform: translateX(-50%); }
+  .map-stage-sheet { left: auto; width: 420px; border-radius: 0; border-left: 1px solid var(--border); box-shadow: none; transform: none; }
+  .map-stage[data-level="0"] .map-stage-sheet { transform: translateX(100%); }
+  .map-stage-grip, .map-stage[data-level="0"] .map-stage-peek { display: none; }
+  .map-stage-content, .map-stage[data-level="0"] .map-stage-content { display: block; height: 100%; padding-top: 16px; }
+}
+@media (width < 420px) { .map-stage-modes button { gap: 3px; } }
+@media (width < 900px) {
+  .map-stage[data-level="2"] .map-stage-menu-button { top: 0; right: 108px; z-index: 5; }
+  .map-stage[data-level="2"] .map-stage-max { bottom: 56px; }
+}
+@media (width < 900px) {
+  .map-stage[data-level="2"] .map-stage-locate { bottom: 56px; right: 60px; }
+  .map-stage-sheet { transform: translateY(var(--sheet-drag-offset, var(--sheet-offset))); }
+  .map-stage-controls { transform: translateY(calc(var(--sheet-drag-offset, var(--sheet-offset)) - 100%)); }
+  .map-stage[style*="--sheet-drag-offset"] :is(.map-stage-sheet, .map-stage-controls) { transition: none; }
+}
+.map-stage-here {
+  position: absolute; top: 12px; left: 12px; right: 60px; z-index: 3;
+  background: var(--surface); border-radius: 14px; padding: 8px 12px;
+  box-shadow: var(--float-shadow); font-size: 13px; display: flex; gap: 10px; align-items: center;
+}
+.map-stage-here span { color: var(--dim); }
+.map-stage-here b { font-weight: 700; }
+.map-stage-summary { display: flex; align-items: flex-end; justify-content: space-between; padding-bottom: 10px; gap: 12px; }
+.map-stage-summary p { font-size: 12px; color: var(--dim); }
+.map-stage-summary b { font-size: 30px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.map-stage-summary small { font-size: 15px; font-weight: 700; color: var(--dim); margin-left: 4px; }
+.map-stage-action {
+  flex: none; min-height: 40px; border-radius: 10px; background: var(--accent); color: var(--accent-ink);
+  font-size: 13px; font-weight: 700; padding: 0 12px; display: flex; align-items: center; gap: 4px;
+}
+.map-stage-progress { height: 6px; border-radius: 3px; background: var(--surface-alt); margin-bottom: 12px; overflow: hidden; }
+.map-stage-progress i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.map-stage-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; align-items: center; min-height: 44px; margin-bottom: 10px; white-space: nowrap; }
+.map-stage-chips button, .map-stage-chip {
+  position: relative; height: 32px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); padding: 0 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; flex: none;
+}
+.map-stage-chips button::before, .map-stage-chip::before { content: ""; position: absolute; inset: -6px 0; }
+.map-stage-chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 700; }
+.map-stage-spot-chips[data-more="true"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.map-stage-location-notice { margin-block: 8px 10px; }
+.map-stage-location-band { background: var(--accent-soft); border-radius: 12px; padding: 8px 12px; font-size: 13px; }
+.map-stage-location-band p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.map-stage-location-actions { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.map-stage-location-actions .map-stage-chip { flex: 0 1 auto; min-width: 0; height: auto; min-height: 32px; text-align: start; }
+.map-stage-town-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.map-stage-town-heading h3 { font-size: 13px; font-weight: 600; color: var(--ink-2, var(--text)); }
+.map-stage-town-note { font-size: 13px; color: var(--ink-3, var(--dim)); }
+.map-stage-town-status { flex-wrap: wrap; gap: 2px 10px; }
+.map-stage-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+  width: 100%; min-height: 40px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 10px;
+}
+.map-stage-distance { font-size: 13px; font-weight: 700; color: var(--signal); font-variant-numeric: tabular-nums; text-align: right; }
+.map-stage-card-note { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; grid-column: 1 / -1; }
+.map-stage-card > :not(.map-stage-distance) { grid-column: 1 / -1; }
+.map-stage-card[aria-pressed="true"] { border-color: var(--signal); box-shadow: 0 0 0 2px var(--signal-bg); }
+.map-stage-filters[data-open="false"] { display: none; }
+.map-stage[data-level="2"] .map-stage-filters[data-open="false"] { display: block; position: sticky; top: 0; z-index: 1; background: var(--bg); }
+.map-stage[data-level="2"] .map-stage-filters[data-open="false"] .map-stage-filter-body { display: none; }
+.map-stage-callout {
+  position: absolute; left: 12px; right: 60px; bottom: 66px; z-index: 3; pointer-events: auto;
+  background: var(--surface); border-radius: 16px; box-shadow: var(--float-shadow); padding: 10px 12px;
+  display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 2px 10px; align-items: center;
+  border-left: 4px solid var(--signal);
+}
+.map-stage-callout b { font-size: 15px; }
+.map-stage-callout small { font-size: 12px; color: var(--dim); grid-column: 1; }
+.map-stage-callout .map-stage-action { grid-row: 1 / 3; grid-column: 2; font-size: 12px; padding: 0 10px; }
+.map-stage-callout .map-stage-close { grid-row: 1 / 3; grid-column: 3; }
+.map-stage-legend {
+  position: absolute; left: 12px; bottom: 66px; min-width: 40px; min-height: 40px;
+  background: var(--surface); border-radius: 12px; box-shadow: var(--float-shadow); font-size: 12px; padding: 0 6px;
+}
+.map-stage-controls:has(.map-stage-callout) .map-stage-legend { bottom: 150px; }
+.map-stage-legend-panel {
+  position: absolute; bottom: 114px; left: 12px; right: 60px; pointer-events: auto;
+  border-radius: 14px; background: var(--surface); padding: 8px 12px; box-shadow: var(--float-shadow); font-size: 13px; z-index: 4;
+}
+@media (min-width: 900px) {
+  .map-stage-callout { width: 420px; left: 50%; right: auto; transform: translateX(-50%); }
+}
+@media (width < 420px) {
+  .map-stage-callout { gap: 2px 4px; padding: 6px 8px; }
+}
+@media (width < 900px) {
+  .map-stage[data-level="2"] .map-stage-here { top: 0; right: 156px; }
+  .map-stage[data-level="2"] .map-stage-callout { bottom: 56px; right: 156px; padding-block: 0; column-gap: 2px; }
+  .map-stage[data-level="2"] .map-stage-legend { bottom: 56px; left: auto; right: 156px; z-index: 4; }
+  .map-stage[data-level="2"]:has(.map-stage-legend) :is(.map-stage-here, .map-stage-callout) { right: 204px; }
+}
+
+.map-stage :is(button, a, input, select, textarea, summary):focus-visible,
+.map-stage-menu :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent);
+}
+.map-stage-grip:focus-visible { outline-offset: -4px; }
+.map-stage-here button, .map-stage-menu header button { min-height: 40px; }
+.map-stage [aria-current="true"].map-stage-card,
+.map-stage [aria-current="true"].map-focused-line {
+  border-color: var(--signal);
+  box-shadow: 0 0 0 2px var(--signal-bg);
+}
+.map-stage-mode-content { animation: map-stage-mode-in 180ms both; }
+.map-stage-callout { animation: map-stage-callout-in 180ms both; }
+@keyframes map-stage-mode-in { from { opacity: 0; transform: translateX(12px); } }
+@keyframes map-stage-callout-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes map-stage-callout-desktop { from { opacity: 0; transform: translate(-50%, 8px); } }
+@media (min-width: 900px) {
+  .map-stage-callout { animation-name: map-stage-callout-desktop; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-stage-mode-content, .map-stage-callout, .map-stage-menu[open] { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-stage :is(.map-stage-sheet, .map-stage-controls) { transition-duration: 320ms !important; }
+  .map-stage[style*="--sheet-drag-offset"] :is(.map-stage-sheet, .map-stage-controls) { transition-duration: 0ms !important; }
+}
+
+/* The map camera and attribution share the space reserved by the sheet. */
+.map-stage-map { --map-attribution-right: 0px; --map-attribution-bottom: calc(var(--sheet-visible) + 56px); }
+.map-stage-map :is(.maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right) .maplibregl-ctrl-group {
+  display: none;
+}
+.map-stage-map .maplibregl-ctrl-bottom-right,
+.map-stage-map .map-stage-attribution {
+  right: var(--map-attribution-right);
+  bottom: var(--map-attribution-bottom);
+}
+@media (min-width: 900px) {
+  .map-stage-map { right: 0; --map-attribution-right: 420px; --map-attribution-bottom: 56px; }
+  .map-stage[data-level="0"] .map-stage-map { --map-attribution-right: 0px; }
+  .map-stage-map :is(.map-stage-controls, .map-stage-fab.map-stage-menu-button, .map-stage-here) {
+    margin-right: var(--map-attribution-right);
+  }
+}
+
+@media (width < 900px) {
+  .map-stage-map .maplibregl-ctrl-bottom-right,
+  .map-stage-map .map-stage-attribution {
+    left: 12px;
+    right: auto;
+    bottom: calc(var(--sheet-visible) + 64px);
+  }
+  .map-stage-map .maplibregl-ctrl-bottom-right .maplibregl-ctrl { float: left; margin: 0; }
+}

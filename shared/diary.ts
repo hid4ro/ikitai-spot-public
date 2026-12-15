@@ -1,0 +1,200 @@
+import { z } from "zod";
+import { DIARY_RAIL_SERVICES, diaryRailStations } from "./diary-rail-master";
+
+export const diaryDateSchema = z.iso.date();
+const instant = z.iso.datetime({ offset: true });
+const latitude = z.number().min(-90).max(90);
+const longitude = z.number().min(-180).max(180);
+const text = z.string().max(200);
+
+export const diaryModes = ["train", "walk", "road", "bike", "unknown"] as const;
+export type DiaryMode = typeof diaryModes[number];
+
+const confidence = z.enum(["confirmed", "inferred", "unknown"]);
+const transitLeg = z.object({
+  line: text.min(1),
+  lineId: text.min(1).optional(),
+  from: text.min(1),
+  to: text.min(1),
+  via: z.array(text.min(1)).max(100),
+  confidence,
+});
+
+export type TransitLeg = z.infer<typeof transitLeg>;
+
+export function diaryTransitService(leg: TransitLeg) {
+  const candidates = DIARY_RAIL_SERVICES.filter(service =>
+    (leg.lineId === undefined || leg.lineId === service.id) && service.displayName === leg.line);
+
+  const matching = candidates.filter((service) => {
+    if (service.displayName !== leg.line || leg.from === leg.to) return false;
+    const names = new Set(diaryRailStations(service.id).map((station) => station.name));
+    return [leg.from, ...leg.via, leg.to].every((name) => names.has(name));
+  });
+  return matching.length === 1 ? matching[0] : undefined;
+}
+
+export const diaryTransitSchema = z.object({
+  legs: z.array(transitLeg).max(20),
+  confidence,
+  basis: z.enum(["words", "ledger", "calendar", "pattern", "geo-time", "none"]),
+  endpointBasis: z.object({
+    from: z.number().int().min(1).max(5),
+    to: z.number().int().min(1).max(5),
+  }).optional(),
+  sources: z.array(z.object({
+    kind: z.enum(["conversation", "transcript", "calendar", "pattern", "ledger"]),
+    at: instant,
+    ref: text.optional(),
+  })).max(100),
+  version: z.literal(1),
+}).refine((route) => {
+  const confidenceOrder = ["unknown", "inferred", "confirmed"] as const;
+  if (route.legs.length === 0) return route.confidence === "unknown" && route.basis === "none";
+  const lowest = Math.min(...route.legs.map((leg) => confidenceOrder.indexOf(leg.confidence)));
+  return route.confidence === confidenceOrder[lowest] && route.legs.every((leg) => diaryTransitService(leg));
+}, { message: "日記の路線・駅と確からしさを確認してください" });
+
+const roadRoute = z.object({
+  geometry: z.array(z.object({
+    kind: z.enum(["road", "gap"]),
+    coords: z.array(z.tuple([longitude, latitude])).min(2),
+  })),
+  basis: z.object({ road: z.number().int().nonnegative(), gap: z.number().int().nonnegative(),
+    snapped: z.number().int().nonnegative(), dropped: z.number().int().nonnegative(),
+    estimated: z.boolean().optional(), partial: z.boolean().optional(),
+    partialReason: z.string().max(500).optional() }),
+});
+
+const interval = { start: instant, end: instant };
+const item = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("stay"),
+    ...interval,
+    place: text,
+    address: z.string().max(500),
+    municipality: text,
+    isHome: z.boolean(),
+    lat: latitude.nullable(),
+    lng: longitude.nullable(),
+  }),
+  z.object({
+    kind: z.literal("move"),
+    ...interval,
+    mode: z.enum(diaryModes),
+    modeSource: z.enum(["intercom", "estimate", "rail", "speed", "none"]),
+    distanceKm: z.number().nonnegative(),
+    lineName: text.optional(),
+    transit: diaryTransitSchema.optional(),
+    roadRoute: roadRoute.optional(),
+    fromMunicipality: text.optional(),
+    toMunicipality: text.optional(),
+    path: z.array(z.tuple([longitude, latitude])).max(1440),
+  }),
+  z.object({ kind: z.literal("gap"), ...interval }),
+]).refine((item) => item.kind !== "move" || item.transit === undefined || item.mode === "train" || item.mode === "road", {
+  message: "路線の記録は電車または鉄道を含む道路移動に追加してください",
+}).refine(item => item.kind !== "move" || !item.roadRoute || item.mode === "bike" || item.mode === "walk" || item.mode === "road", {
+  message: "道路形状は車、バイクまたは徒歩の移動に追加してください",
+});
+
+export type DiaryItem = z.infer<typeof item>;
+export type DiaryMove = Extract<DiaryItem, { kind: "move" }>;
+export type DiaryStay = Extract<DiaryItem, { kind: "stay" }>;
+
+export const diaryModeTimes = z.partialRecord(z.enum(diaryModes), z.number().nonnegative());
+export type DiaryModeTimes = z.infer<typeof diaryModeTimes>;
+
+export function itemMinutes(item: DiaryItem): number {
+  return (Date.parse(item.end) - Date.parse(item.start)) / 60_000;
+}
+
+export function diaryModeMinutes(items: readonly DiaryItem[]): DiaryModeTimes {
+  const minutes: DiaryModeTimes = {};
+  for (const item of items) {
+    if (item.kind === "move") minutes[item.mode] = (minutes[item.mode] ?? 0) + itemMinutes(item);
+  }
+  return minutes;
+}
+
+export const diaryStatus = z.enum(["ok", "failed"]);
+const coverage = z.object({ fixes: z.number().int().nonnegative(), coveredMin: z.number().nonnegative(), gapMin: z.number().nonnegative() });
+export type DiaryCoverage = z.infer<typeof coverage>;
+const first = z.object({ kind: z.enum(["municipality", "line", "spot"]), label: text, refId: z.string().max(100).optional() });
+export type DiaryFirst = z.infer<typeof first>;
+
+// Structured digest of the day's events and conversations (sub 2558):
+// one entry per calendar event / DMM lesson / transcript / chat / mail
+// item, alongside the free-text markdown. Null on rows recorded before
+// the field existed and on imports that do not supply it.
+export const diaryDigestSources = ["calendar", "dmm", "transcript", "chat", "mail"] as const;
+export type DiaryDigestSource = typeof diaryDigestSources[number];
+
+const dayDigestEntry = z.object({
+  source: z.enum(diaryDigestSources),
+  start: instant,
+  end: instant.optional(),
+  title: z.string().max(120),
+  summary: z.string().max(600),
+  topics: z.array(z.string().max(40)).max(8),
+  with: z.array(z.string().max(30)).max(6),
+});
+export type DiaryDayDigestEntry = z.infer<typeof dayDigestEntry>;
+
+export const dayDigestSchema = z.object({
+  entries: z.array(dayDigestEntry).max(30),
+  countsBySource: z.partialRecord(z.enum(diaryDigestSources), z.number().int().nonnegative()),
+});
+export type DiaryDayDigest = z.infer<typeof dayDigestSchema>;
+
+export const diaryEntrySchema = z.object({
+  date: diaryDateSchema,
+  generatedAt: instant.nullable(),
+  status: diaryStatus,
+  coverage: coverage.nullable(),
+  markdown: z.string().max(100_000),
+  digest: z.string().max(100_000).nullable(),
+  // Defaulted so entry JSON recorded before the field existed still
+  // parses, with dayDigest null.
+  dayDigest: dayDigestSchema.nullable().default(null),
+  firsts: z.array(first).max(200),
+  items: z.array(item).max(500),
+});
+export type DiaryEntry = z.infer<typeof diaryEntrySchema>;
+
+const DAY_MS = 86_400_000;
+export function diaryDateOffset(date: string, days: number): string {
+  return new Date(Date.parse(date) + DAY_MS * days).toISOString().slice(0, 10);
+}
+
+export const saveDiarySchema = diaryEntrySchema.partial({ generatedAt: true, status: true, coverage: true, digest: true, dayDigest: true, firsts: true, items: true })
+  // The entry schema's default would fill an omitted dayDigest with
+  // null, erasing the stored digest on a Markdown-only re-import;
+  // on save, omitted must stay undefined (= keep the stored value),
+  // distinct from an explicit null (= clear it).
+  .extend({ dayDigest: dayDigestSchema.nullable().optional() })
+  .refine(({ markdown, status }) => status === "failed" || markdown.trim().length > 0, {
+    path: ["markdown"],
+    message: "日記の本文を入力してください",
+  })
+  .refine(({ date, items }) => {
+    const start = Date.parse(date + "T04:00:00+09:00");
+    return items?.every((item) => {
+      const from = Date.parse(item.start);
+      const to = Date.parse(item.end);
+      return start <= from && from < to && to <= start + DAY_MS;
+    }) ?? true;
+  }, {
+    path: ["items"],
+    message: "区間の開始と終了を日記の日付の04:00から翌04:00までに収めてください（日本時間）",
+  })
+  .refine(({ date, dayDigest }) => {
+    const start = Date.parse(date + "T04:00:00+09:00");
+    return dayDigest?.entries.every((entry) => {
+      const from = Date.parse(entry.start);
+      return start <= from && from < start + DAY_MS;
+    }) ?? true;
+  }, {
+    path: ["dayDigest"],
+    message: "出来事の開始を日記の日付の04:00から翌04:00までに収めてください（日本時間）",
+  });

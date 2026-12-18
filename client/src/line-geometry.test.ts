@@ -697,6 +697,34 @@ describe("real asset: service totals against railway kilometres", () => {
     expect(clipServicePath(saikyo, S.大崎, S.池袋)?.approximate).toBe(true);
   });
 
+  /* Subtask 4066: the boolean merged a drawable stand-in shape
+     with absent shape, and the diary discarded both. The reasons
+     must separate them while `approximate` keeps its old meaning
+     for distances and coverage. */
+  test("approximate reasons separate the Saikyo stand-in from the missing Chuo shape", () => {
+    const saikyo = servicePath("jr-saikyo");
+    expect(saikyo.approximateReasons).toEqual(["stand-in-shape"]);
+    for (const [from, to] of [[S.大崎, S.池袋], [S.新宿, S.大崎], [S.新宿, S.池袋]] as const) {
+      const clip = clipServicePath(saikyo, from, to)!;
+      expect(clip.approximate).toBe(true);
+      expect(clip.approximateReasons).toEqual(["stand-in-shape"]);
+      expect(clip.legs.every((leg) =>
+        !leg.approximate || leg.approximateReasons?.join() === "stand-in-shape")).toBe(true);
+    }
+    /* East of Ikebukuro the Saikyo shape is the line itself. */
+    expect(clipServicePath(saikyo, S.池袋, S.大宮)?.approximateReasons).toEqual([]);
+
+    const chuo = servicePath("jr-chuo-rapid");
+    expect(chuo.approximateReasons).toContain("missing-shape");
+    expect(chuo.approximateReasons).toContain("far-projection");
+    const tokyoShinjuku = clipServicePath(chuo, S.東京, S.新宿)!;
+    expect(tokyoShinjuku.approximate).toBe(true);
+    expect(tokyoShinjuku.approximateReasons).toContain("missing-shape");
+    expect(tokyoShinjuku.approximateReasons).toContain("far-projection");
+    expect(tokyoShinjuku.approximateReasons).not.toContain("stand-in-shape");
+    expect(clipServicePath(chuo, S.新宿, S.立川)?.approximateReasons).toEqual([]);
+  });
+
   test("clip continuity follows traversal order and rejects a gap over one kilometre", () => {
     const start = station("start", "Start", 139, 35);
     const end = station("end", "End", 139, 35.03);

@@ -49,10 +49,11 @@ export function touringSummary(items: readonly DiaryItem[]) {
   ].filter((name): name is string => Boolean(name));
   return {
     route: route.filter((name, index) => name !== route[index - 1]),
-    distance: rides.reduce((total, ride) => total + ride.distanceKm, 0),
+    /* Unknown distances (null, subtask 4066) never enter the total. */
+    distance: rides.reduce((total, ride) => total + (ride.distanceKm ?? 0), 0),
     minutes: rides.reduce((total, ride) => total + itemMinutes(ride), 0),
     stops: visits.length,
-    estimated: rides.some((item) => item.modeSource !== "intercom"),
+    estimated: rides.some((item) => item.modeSource !== "intercom" || item.distanceKm === null || item.basis),
   };
 }
 
@@ -107,7 +108,7 @@ export function timelineRows(items: readonly DiaryItem[]) {
     const across = rows.at(-1)?.item;
     if (!item) continue;
     if (item.kind === "stay" && prev?.item.kind === "stay" && across?.kind === "move" &&
-      across.mode !== "bike" && across.mode !== "train" && across.distanceKm < 1 && itemMinutes(across) < 15 &&
+      across.mode !== "bike" && across.mode !== "train" && across.distanceKm !== null && across.distanceKm < 1 && itemMinutes(across) < 15 &&
       prev.item.place === item.place && prev.item.municipality === item.municipality) {
       rows.pop();
       prev.item = { ...prev.item, end: item.end };

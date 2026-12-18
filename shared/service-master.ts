@@ -114,6 +114,7 @@ export type ServiceSegment = {
      than the line itself — any distance drawn from it is an
      approximation, and the segment must be recorded as such. */
   approximate?: boolean;
+  approximateKind?: "stand-in-shape" | "missing-shape";
   /* Which side of a loop line this segment runs on ("inner" =
      内回り, "outer" = 外回り). Only loop services carry it; stage 2
      uses it to tell which side of the loop a ride took. */
@@ -327,6 +328,7 @@ export const HANDWRITTEN_SERVICE_MASTER: readonly ServiceMasterEntry[] = [
            round 1, subtask 1593). The flag changes no
            totals — the same shape is still measured. */
         approximate: true,
+        approximateKind: "stand-in-shape",
         note:
           "西浦和支線・大宮支線（与野－別所信号場－武蔵浦和）。N02の武蔵野線形状で支線のポリラインは西浦和方から与野へ引かれており、本サービスは別所信号場付近で本線へ合流する形でその逆向きを辿る（439mのブリッジ含む）。",
       },
@@ -410,6 +412,7 @@ export const HANDWRITTEN_SERVICE_MASTER: readonly ServiceMasterEntry[] = [
         from: { id: "003766", name: "東京", lng: 139.76675, lat: 35.68128 },
         to: { id: "003677", name: "神田", lng: 139.77088, lat: 35.69242 },
         approximate: true,
+        approximateKind: "missing-shape",
         note:
           "N02の中央線形状は神田で途切れる（形状の東端は神田付近で、東京駅から約1.1km）。東京〜神田は運行区間として明示するが、N02に形状が無いため描画・距離は神田以西の形状に限る（近似）。神田のグループコード003677はN02の（神田, 中央線）行で確認済み。",
       },
@@ -575,6 +578,7 @@ export const HANDWRITTEN_SERVICE_MASTER: readonly ServiceMasterEntry[] = [
         from: { id: "004135", name: "大崎", lng: 139.72807, lat: 35.61985 },
         to: { id: "003390", name: "池袋", lng: 139.71108, lat: 35.72981 },
         approximate: true,
+        approximateKind: "stand-in-shape",
         direction: "outer",
         note:
           "山手貨物線の区間。N02 2025に貨物線の路線単位が無いため山手線（旅客）の形状で代用し、概算として扱う。外回り側（大崎→五反田→目黒→渋谷→新宿→池袋）を通る。",
@@ -1800,6 +1804,7 @@ export type FullPathSnapshot = {
     to: StationRef;
     direction?: "inner" | "outer";
     approximate?: boolean;
+  approximateKind?: "stand-in-shape" | "missing-shape";
     via?: StationRef[];
   }[];
 };

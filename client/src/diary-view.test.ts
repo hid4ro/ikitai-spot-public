@@ -192,6 +192,58 @@ const chuoLeg = (from: string, to: string): TransitLeg => ({
 test.each([["新宿", "立川"], ["立川", "国分寺"]])("diary draws the Chuo rapid shape from %s to %s", (from, to) => {
   const geometry = diaryTransitGeometry(chuoLeg(from, to));
   expect(geometry?.lines.flat().length ?? 0).toBeGreaterThan(2);
+  expect(geometry?.partial).toBe(false);
+});
+
+/* Subtask 4066: the Saikyo freight stretch is a known stand-in
+   shape (Yamanote geometry) and must draw in full; it used to be
+   discarded wholesale because the clip was approximate. */
+test("diary draws the Saikyo stand-in shape instead of discarding it", () => {
+  const leg = (from: string, to: string, via: string[] = []): TransitLeg => ({
+    line: "JR埼京線", lineId: "jr-saikyo", from, to, via, confidence: "inferred",
+  });
+  for (const [from, to, via] of [
+    ["新宿", "大崎", ["恵比寿"]], ["大崎", "新宿", ["恵比寿"]],
+    ["新宿", "池袋", []], ["大崎", "池袋", ["恵比寿", "新宿"]],
+    ["新宿", "大宮", ["池袋", "赤羽"]],
+  ] as const) {
+    const geometry = diaryTransitGeometry(leg(from, to, [...via]));
+    expect(geometry?.lines.flat().length ?? 0).toBeGreaterThan(5);
+    expect(geometry?.partial).toBe(false);
+    expect(geometry?.approximateReasons).toEqual(["stand-in-shape"]);
+  }
+});
+
+/* Subtask 4066: missing shape draws only the surviving part and
+   bridges the absent stretch as unknown, never as routed. The
+   Chuo shape ends at Kanda, so Tokyo–Shinjuku keeps the
+   Kanda–Shinjuku legs and the Tokyo end is dotted. */
+test("diary partially draws the Chuo shape east of Kanda as unknown", () => {
+  const geometry = diaryTransitGeometry(chuoLeg("東京", "新宿"));
+  expect(geometry?.partial).toBe(true);
+  expect(geometry?.approximateReasons).toContain("missing-shape");
+  expect(geometry?.lines.flat().length ?? 0).toBeGreaterThan(5);
+  /* No painted point reaches the Tokyo station point: the shape
+     head stays around Kanda, over a kilometre away. */
+  const tokyo = geometry!.points[0]!;
+  const head = geometry!.lines[0]![0]!;
+  expect(haversineKm(tokyo, head)).toBeGreaterThan(1);
+
+  const move: DiaryMove = {
+    kind: "move", start: jst("09:00"), end: jst("09:20"),
+    mode: "train", modeSource: "rail", distanceKm: 0, path: [],
+    transit: { version: 1, confidence: "inferred", basis: "geo-time", sources: [],
+      legs: [chuoLeg("東京", "新宿")] },
+  };
+  const lines = diaryFeatures([move]).features
+    .filter(feature => feature.geometry.type === "LineString");
+  const unknown = lines.filter(line => line.properties.confidence === "unknown");
+  const routed = lines.filter(line => line.properties.confidence === "routed");
+  expect(routed.length).toBeGreaterThan(0);
+  expect(unknown.length).toBeGreaterThan(0);
+  /* The dotted bridge starts at the Tokyo station point. */
+  expect(unknown.some(line =>
+    haversineKm(line.geometry.coordinates[0] as LngLat, tokyo) < 0.01)).toBe(true);
 });
 
 test("Nov 27 rail corridors stay solid and the long Kokubunji transfer stays dotted", () => {

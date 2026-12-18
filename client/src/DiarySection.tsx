@@ -88,7 +88,7 @@ function TouringCard({ items, active, onToggle }: { items: DiaryItem[]; active: 
 const firstLabels = { municipality: "市区町村", line: "路線", spot: "スポット" };
 
 const digestSourceLabels: Record<DiaryDigestSource, string> = {
-  calendar: "予定", dmm: "DMM英会話", transcript: "文字起こし", chat: "チャット", mail: "メール",
+  calendar: "予定", dmm: "DMM英会話", transcript: "文字起こし", chat: "チャット", mail: "メール", notification: "通知",
 };
 
 // Structured events/conversations (sub 2558): shown only on days whose
@@ -110,6 +110,7 @@ function DayDigestCards({ dayDigest, date }: { dayDigest: DiaryDayDigest; date: 
                 {digestSourceLabels[entry.source]}
               </span>
               {entry.with.length > 0 && <span>{entry.with.join("・")}</span>}
+              {entry.place && <span className="[overflow-wrap:anywhere]">場所: {entry.place}</span>}
             </div>
             <strong className="mt-1 block [overflow-wrap:anywhere]">{entry.title}</strong>
             {entry.summary && <p className="mt-0.5 text-sm [overflow-wrap:anywhere]">{entry.summary}</p>}
@@ -179,9 +180,29 @@ export function DiarySection({ model, onOpenFirst }: { model: ReturnType<typeof 
   const dayByDate = new Map(days.data?.days?.map((day) => [day.date, day]));
   const summary = diaryModeMinutes(items);
   const modes = sortedModes(summary);
-  const gapMinutes = entry?.coverage?.gapMin ?? items.reduce((minutes, item) => minutes + (item.kind === "gap" ? itemMinutes(item) : 0), 0);
+  /* Remaining gap minutes come from the items themselves: after
+     gap synthesis (subtask 4066) coverage.gapMin still describes
+     the original measured gaps, not what is left unrecorded. */
+  const gapMinutes = items.length
+    ? items.reduce((minutes, item) => minutes + (item.kind === "gap" ? itemMinutes(item) : 0), 0)
+    : entry?.coverage?.gapMin ?? 0;
+  /* Measured vs restored share of the day, shown small under the
+     totals. Inferred items carry no mark in the timeline itself
+     (2026-11-25 decision); only this ratio and the opened detail
+     mention where a line came from. */
+  const restoredMinutes = entry?.coverage?.restoredMin ?? items.reduce((minutes, item) =>
+    item.kind !== "gap" && item.basis && item.basis.sources.length > 0
+      ? minutes + itemMinutes(item) : minutes, 0);
+  const measuredMinutes = items.reduce((minutes, item) =>
+    item.kind !== "gap" && !item.basis ? minutes + itemMinutes(item) : minutes, 0);
   const totalMinutes = modes.reduce((minutes, mode) => minutes + (summary[mode] ?? 0), 0);
-  const distance = items.reduce((km, item) => km + (item.kind === "move" ? item.distanceKm : 0), 0);
+  /* Inferred rides count like measured ones (item334): a
+     distance-unknown (null) move contributes its adopted line
+     sections' rail-master kilometres, never a fabricated
+     observed count and never a silent 0. */
+  const distance = items.reduce((km, item) => km + (item.kind === "move"
+    ? item.distanceKm ?? (item.transit?.legs ?? []).reduce((sum, leg) => sum + (leg.km ?? 0), 0)
+    : 0), 0);
   const message = entry?.status === "failed" ? "この日の日記は作れませんでした" :
     date && diary.isSuccess && !entry ? shortDate(date) + "の分は、翌朝4:30にできます" : null;
   const digest = entry?.digest ?? entry?.markdown.split(/^## 会話の記録.*$/m)[1]?.split(/^※ 台帳/m)[0]?.trim();
@@ -226,6 +247,11 @@ export function DiarySection({ model, onOpenFirst }: { model: ReturnType<typeof 
             <div><span>動いた距離</span><strong>約{distance.toFixed(1)} <small>km</small></strong></div>
             <div>滞在 {items.filter((item) => item.kind === "stay").length}か所<br />移動 {durationLabel(totalMinutes)}</div>
           </section>
+          {restoredMinutes > 0 && (
+            <p className="diary-message">
+              実測 {durationLabel(measuredMinutes)}／会話や予定から復元 {durationLabel(restoredMinutes)}
+            </p>
+          )}
           {(modes.length > 0 || gapMinutes > 0) && (
             <>
               <div aria-hidden="true" className="diary-mix">
@@ -255,9 +281,12 @@ export function DiarySection({ model, onOpenFirst }: { model: ReturnType<typeof 
                 {item.kind === "stay" && (
                   <button type="button" className="diary-stay" aria-expanded={address === index}
                     onClick={() => { setAddress(address === index ? null : index); setFocus(focus === index ? null : index); }}>
-                    <strong>{item.place}</strong>
+                    <strong>{item.label ?? item.place}</strong>
                     <span>{item.municipality}　{durationLabel(itemMinutes(item))}{repeats > 1 ? "　" + repeats + "回に分かれて記録" : ""}</span>
-                    {address === index && <span>{item.address}　{diaryTime(item.start, entry.date)}〜{diaryTime(item.end, entry.date)}</span>}
+                    {address === index && <span>{item.address}　{diaryTime(item.start, entry.date)}〜{diaryTime(item.end, entry.date)}
+                      {item.basis && <>　{item.basis.sources.length
+                        ? "会話や予定から復元した滞在"
+                        : "根拠が残っていない時間帯"}</>}</span>}
                   </button>
                 )}
                 {item.kind === "move" && (
@@ -267,7 +296,7 @@ export function DiarySection({ model, onOpenFirst }: { model: ReturnType<typeof 
                       <span className="diary-mode" style={{ "--move-color": modeColor(item.mode) } as CSSProperties}>
                         <DiaryIcon mode={item.mode} />{diaryModeLabels[item.mode]}{item.modeSource === "estimate" ? "?" : ""}
                       </span>
-                      <span>{durationLabel(itemMinutes(item))}　約{item.distanceKm.toFixed(1)} km{item.lineName && !item.transit?.legs.length && "　" + item.lineName}</span>
+                      <span>{durationLabel(itemMinutes(item))}　{item.distanceKm === null ? "距離不明" : "約" + item.distanceKm.toFixed(1) + " km"}{item.label && "　" + item.label}{item.lineName && !item.transit?.legs.length && "　" + item.lineName}</span>
                     </button>
                     {item.transit?.legs.length ? (
                       <div className="diary-transit">

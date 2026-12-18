@@ -119,6 +119,32 @@ test("a Markdown-only re-import keeps the stored dayDigest", async () => {
   }
 });
 
+test("a notification digest entry keeps its optional place", async () => {
+  const { client, ctx } = await diaryTestContext();
+  try {
+    const notificationDigest: DiaryDayDigest = {
+      entries: [{
+        source: "notification", start: "2026-01-10T12:00:00+09:00",
+        title: "作り物の通知", summary: "試験用の作り物の文です。",
+        topics: ["試験"], with: [], place: "作り物の店",
+      }],
+      countsBySource: { notification: 1 },
+    };
+    await Actions.saveDiary.handler(ctx, Actions.saveDiary.request.parse({ ...diary, dayDigest: notificationDigest }));
+    expect((await Actions.getDiary.handler(ctx, { date: diary.date })).entry?.dayDigest).toEqual(notificationDigest);
+
+    const tooLongPlace = {
+      ...notificationDigest,
+      entries: [{ ...notificationDigest.entries[0], place: "あ".repeat(81) }],
+    };
+    expect(Actions.saveDiary.request.safeParse({ ...diary, dayDigest: tooLongPlace }).success).toBe(false);
+    // Entries recorded before place existed (sampleDigest) still parse.
+    expect(Actions.saveDiary.request.safeParse({ ...diary, dayDigest: sampleDigest }).success).toBe(true);
+  } finally {
+    client.close();
+  }
+});
+
 test("an explicit dayDigest: null clears the stored dayDigest", async () => {
   const { client, ctx } = await diaryTestContext();
   try {
@@ -198,6 +224,40 @@ test("a failed day reads back with dayDigest: null even when one is stored", asy
     const entry = (await Actions.getDiary.handler(ctx, { date: diary.date })).entry;
     expect(entry?.status).toBe("failed");
     expect(entry?.dayDigest).toBeNull();
+  } finally {
+    client.close();
+  }
+});
+
+test("an inferred item and restored coverage survive the save round-trip", async () => {
+  const { client, ctx } = await diaryTestContext();
+  try {
+    const inferred: DiaryMove = {
+      kind: "move", start: "2026-01-10T07:29:00+09:00", end: "2026-01-10T08:29:00+09:00",
+      mode: "train", modeSource: "rail", distanceKm: null, path: [],
+      basis: {
+        kind: "inferred", estimated: true, confidence: "high", timeKind: "reported",
+        inferredId: "inf-0123456789abcdef",
+        sources: [{ kind: "notification", at: "2026-01-10T07:29:00+09:00", ref: "fixture" }],
+      },
+      transit: {
+        legs: [{ line: "京王線", lineId: "keio", from: "府中", to: "新宿", via: [], confidence: "inferred" }],
+        confidence: "inferred", basis: "words",
+        sources: [{ kind: "notification", at: "2026-01-10T07:29:00+09:00", ref: "fixture" }],
+        version: 1,
+      },
+    };
+    const coverage = { fixes: 0, coveredMin: 0, gapMin: 1440, restoredMin: 60 };
+    await Actions.saveDiary.handler(ctx, Actions.saveDiary.request.parse({
+      ...diary, items: [inferred], coverage,
+    }));
+    const entry = (await Actions.getDiary.handler(ctx, { date: diary.date })).entry;
+    expect(entry?.items).toEqual([inferred]);
+    expect(entry?.coverage).toEqual(coverage);
+    /* An inferred move carrying a fabricated distance is refused. */
+    expect(Actions.saveDiary.request.safeParse({
+      ...diary, items: [{ ...inferred, distanceKm: 20 }],
+    }).success).toBe(false);
   } finally {
     client.close();
   }

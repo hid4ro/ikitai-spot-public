@@ -18,6 +18,11 @@ const transitLeg = z.object({
   to: text.min(1),
   via: z.array(text.min(1)).max(100),
   confidence,
+  /* Adopted section distance from the rail master (item334):
+     an inferred ride's distanceKm stays null — no observed
+     kilometres are fabricated — but the section it rode has a
+     known length, and that is what the ledger counts. */
+  km: z.number().nonnegative().optional(),
 });
 
 export type TransitLeg = z.infer<typeof transitLeg>;
@@ -43,7 +48,11 @@ export const diaryTransitSchema = z.object({
     to: z.number().int().min(1).max(5),
   }).optional(),
   sources: z.array(z.object({
-    kind: z.enum(["conversation", "transcript", "calendar", "pattern", "ledger"]),
+    /* Notification/chat/mail kinds (subtask 4066): a transit
+       notification is first-class evidence for an inferred ride,
+       so its kind survives the save round-trip instead of being
+       filtered out at synthesis time. */
+    kind: z.enum(["conversation", "transcript", "calendar", "pattern", "ledger", "chat", "mail", "notification"]),
     at: instant,
     ref: text.optional(),
   })).max(100),
@@ -66,6 +75,38 @@ const roadRoute = z.object({
     partialReason: z.string().max(500).optional() }),
 });
 
+/* Provenance of an inferred item (subtask 4066): a stay/move the
+   synthesis layer reconstructed inside a recording gap from
+   conversation/calendar evidence, as opposed to a measured or
+   confirmed record (which carries no basis). Sources are
+   references only — kind, time, and an opaque ref — never quoted
+   content. `estimated` is always true: an inferred item must
+   never be mistaken for a fix or carry a fabricated distance,
+   but it counts toward firsts, ride sections, and mode totals
+   exactly like a measured item (owner decision 2026-12-18,
+   item334). The basis is provenance only — aggregation does
+   not exclude inferred items, while the data can still tell
+   them apart. `inferredId` is deterministic, so
+   re-running the synthesis is idempotent and a hand-edited
+   inferred item (locked) is never overwritten. */
+export const diaryBasisSchema = z.object({
+  kind: z.literal("inferred"),
+  estimated: z.literal(true),
+  confidence: z.enum(["high", "medium", "low"]),
+  /* reported: a source states the time; estimated: placed by
+     inference inside the gap; bounded: only the gap bounds are
+     known. */
+  timeKind: z.enum(["reported", "estimated", "bounded"]),
+  inferredId: z.string().min(1).max(100),
+  locked: z.boolean().optional(),
+  sources: z.array(z.object({
+    kind: z.enum(["conversation", "transcript", "calendar", "pattern", "ledger", "chat", "mail", "notification"]),
+    at: instant,
+    ref: text.optional(),
+  })).max(100),
+});
+export type DiaryBasis = z.infer<typeof diaryBasisSchema>;
+
 const interval = { start: instant, end: instant };
 const item = z.discriminatedUnion("kind", [
   z.object({
@@ -77,14 +118,23 @@ const item = z.discriminatedUnion("kind", [
     isHome: z.boolean(),
     lat: latitude.nullable(),
     lng: longitude.nullable(),
+    /* Display label for an inferred stay whose place is unknown
+       (an event-only line); measured stays leave it unset. */
+    label: text.optional(),
+    basis: diaryBasisSchema.optional(),
   }),
   z.object({
     kind: z.literal("move"),
     ...interval,
     mode: z.enum(diaryModes),
     modeSource: z.enum(["intercom", "estimate", "rail", "speed", "none"]),
-    distanceKm: z.number().nonnegative(),
+    /* Null when the distance is unknown (subtask 4066): an
+       inferred move must not carry a fabricated kilometre count,
+       and totals sum only the known distances. */
+    distanceKm: z.number().nonnegative().nullable(),
     lineName: text.optional(),
+    label: text.optional(),
+    basis: diaryBasisSchema.optional(),
     transit: diaryTransitSchema.optional(),
     roadRoute: roadRoute.optional(),
     fromMunicipality: text.optional(),
@@ -96,6 +146,16 @@ const item = z.discriminatedUnion("kind", [
   message: "路線の記録は電車または鉄道を含む道路移動に追加してください",
 }).refine(item => item.kind !== "move" || !item.roadRoute || item.mode === "bike" || item.mode === "walk" || item.mode === "road", {
   message: "道路形状は車、バイクまたは徒歩の移動に追加してください",
+}).refine(item => {
+  /* An inferred item never carries a fabricated fix or distance
+     (subtask 4066): no coordinates on a stay, no recorded path
+     or kilometre count on a move. Deterministic geometry (rail
+     legs, a routed road shape) is the only shape it may carry. */
+  if (item.kind === "stay" && item.basis) return item.lat === null && item.lng === null;
+  if (item.kind === "move" && item.basis) return item.distanceKm === null && item.path.length === 0;
+  return true;
+}, {
+  message: "推察した区間には座標・記録経路・距離を入れられません",
 });
 
 export type DiaryItem = z.infer<typeof item>;
@@ -118,16 +178,23 @@ export function diaryModeMinutes(items: readonly DiaryItem[]): DiaryModeTimes {
 }
 
 export const diaryStatus = z.enum(["ok", "failed"]);
-const coverage = z.object({ fixes: z.number().int().nonnegative(), coveredMin: z.number().nonnegative(), gapMin: z.number().nonnegative() });
+/* coveredMin/gapMin describe measured fixes only. restoredMin
+   (subtask 4066) is the separate union of gap minutes the
+   synthesis layer reconstructed from evidence; a sourceless
+   place-unknown line never counts into it, and the two numbers
+   are never mixed into one coverage figure. */
+const coverage = z.object({ fixes: z.number().int().nonnegative(), coveredMin: z.number().nonnegative(), gapMin: z.number().nonnegative(),
+  restoredMin: z.number().nonnegative().optional() });
 export type DiaryCoverage = z.infer<typeof coverage>;
 const first = z.object({ kind: z.enum(["municipality", "line", "spot"]), label: text, refId: z.string().max(100).optional() });
 export type DiaryFirst = z.infer<typeof first>;
 
 // Structured digest of the day's events and conversations (sub 2558):
-// one entry per calendar event / DMM lesson / transcript / chat / mail
-// item, alongside the free-text markdown. Null on rows recorded before
-// the field existed and on imports that do not supply it.
-export const diaryDigestSources = ["calendar", "dmm", "transcript", "chat", "mail"] as const;
+// one entry per calendar event / DMM lesson / transcript / chat / mail /
+// notification item, alongside the free-text markdown. Null on rows
+// recorded before the field existed and on imports that do not supply it.
+// place is optional so entries recorded before it existed still parse.
+export const diaryDigestSources = ["calendar", "dmm", "transcript", "chat", "mail", "notification"] as const;
 export type DiaryDigestSource = typeof diaryDigestSources[number];
 
 const dayDigestEntry = z.object({
@@ -138,6 +205,7 @@ const dayDigestEntry = z.object({
   summary: z.string().max(600),
   topics: z.array(z.string().max(40)).max(8),
   with: z.array(z.string().max(30)).max(6),
+  place: z.string().max(80).optional(),
 });
 export type DiaryDayDigestEntry = z.infer<typeof dayDigestEntry>;
 

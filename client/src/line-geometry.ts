@@ -508,7 +508,24 @@ export type PathLeg = {
   reversed?: boolean;
   /* Quality of the service segment that supplied this leg. */
   approximate?: boolean;
+  /* Why this leg is approximate (subtask 4066). The boolean alone
+     conflated a known stand-in shape that may be drawn (Saikyo's
+     freight stretch on the Yamanote shape) with missing shape
+     that must not be painted over (Chuo west of Kanda only), so
+     the diary discarded both. "stand-in-shape" is drawable;
+     every other reason marks shape that is absent or unjoined. */
+  approximateReasons?: ApproximateReason[];
 };
+
+/* The reasons a path, leg, or clip can be approximate. Only
+   "stand-in-shape" carries a complete drawable shape; the rest
+   describe absent geometry, so a drawing may keep the surviving
+   legs but must bridge the rest as unknown, never as routed. */
+export type ApproximateReason =
+  | "stand-in-shape"
+  | "missing-shape"
+  | "far-projection"
+  | "shape-gap";
 
 /* The shortest path between two station points on one formal
    line, as legs. The leads from each station to its projection
@@ -717,6 +734,10 @@ export type ServicePath = {
      the path re-traverses an edge. */
   arcKm: number;
   approximate: boolean;
+  /* The distinct reasons behind `approximate` (subtask 4066);
+     always set by buildServicePath, optional only so hand-built
+     paths in tests need not spell it out. */
+  approximateReasons?: ApproximateReason[];
   /* Segments whose shape is missing or unjoinable (formal-line
      key + why), so the total is a lower bound. */
   missing: string[];
@@ -793,6 +814,7 @@ export function buildServicePath(
   const missingAtKm: number[] = [];
   let arcKm = 0;
   let approximate = false;
+  const approximateReasons = new Set<ApproximateReason>();
   let maxProjM = 0;
   /* A snapshot's segments are replayed as recorded — except for
      the branch pin (subtask 1723) and the split stretch (subtask
@@ -817,6 +839,7 @@ export function buildServicePath(
               from: s.from,
               to: s.to,
               approximate: s.approximate,
+              approximateKind: s.approximateKind,
               via: s.via,
             },
           ];
@@ -834,6 +857,7 @@ export function buildServicePath(
               from: s.from,
               to: s.to,
               approximate: s.approximate,
+              approximateKind: s.approximateKind ?? exact.approximateKind,
               ...(exact.via?.length ? { via: exact.via } : {}),
             },
           ];
@@ -860,6 +884,7 @@ export function buildServicePath(
             from: index === 0 ? s.from : piece.from,
             to: index === chain.length - 1 ? s.to : piece.to,
             approximate: s.approximate,
+            approximateKind: s.approximateKind,
             ...(piece.via?.length ? { via: piece.via } : {}),
           }));
         }
@@ -869,6 +894,7 @@ export function buildServicePath(
             from: s.from,
             to: s.to,
             approximate: s.approximate,
+            approximateKind: s.approximateKind,
           },
         ];
       })
@@ -881,6 +907,7 @@ export function buildServicePath(
         `${segment.formalLineKey}: no geometry in the asset`,
       );
       approximate = true;
+      approximateReasons.add("missing-shape");
       missingAtKm.push(arcKm);
       continue;
     }
@@ -910,12 +937,31 @@ export function buildServicePath(
         `${segment.formalLineKey}: ${segment.from.name}〜${segment.to.name} does not join`,
       );
       approximate = true;
+      approximateReasons.add("missing-shape");
       missingAtKm.push(arcKm);
       continue;
     }
-    if (segment.approximate || sectionMaxProjM > APPROXIMATE_PROJECTION_M) {
+    /* Split the reasons the old boolean merged (subtask 4066): a
+       segment the master flags with a known stand-in shape is
+       drawable as-is, while a far projection means the shape is
+       absent around an endpoint. A segment flagged approximate
+       without a kind (an old snapshot) counts as a stand-in only
+       when its endpoints actually project onto the shape; the
+       far-projection reason below still blocks the Chuo case. */
+    const legReasons: ApproximateReason[] = [];
+    if (segment.approximate) {
+      legReasons.push(segment.approximateKind ?? "stand-in-shape");
+    }
+    if (sectionMaxProjM > APPROXIMATE_PROJECTION_M) {
+      legReasons.push("far-projection");
+    }
+    if (legReasons.length) {
       approximate = true;
-      for (const leg of sectionLegs) leg.approximate = true;
+      for (const reason of legReasons) approximateReasons.add(reason);
+      for (const leg of sectionLegs) {
+        leg.approximate = true;
+        leg.approximateReasons = [...legReasons];
+      }
     }
     maxProjM = Math.max(maxProjM, sectionMaxProjM);
     for (const leg of sectionLegs) {
@@ -934,6 +980,7 @@ export function buildServicePath(
     totalKm: distinct.totalKilometres(geometries),
     arcKm,
     approximate,
+    approximateReasons: [...approximateReasons],
     missing,
     ...(missingAtKm.length ? { missingAtKm } : {}),
     maxProjM,
@@ -975,7 +1022,15 @@ export function clipServicePath(
   from: StationRef,
   to: StationRef,
   direction?: "inner" | "outer" | null,
-): { legs: PathLeg[]; lengthKm: number; approximate: boolean } | null {
+): {
+  legs: PathLeg[];
+  lengthKm: number;
+  approximate: boolean;
+  /* Why the clip is approximate (subtask 4066): "stand-in-shape"
+     alone is drawable in full; any other reason means part of
+     the shape is absent and only the surviving legs may paint. */
+  approximateReasons: ApproximateReason[];
+} | null {
   const isLoop = serviceIsLoop(path.serviceId);
   /* A direction-less loop section has no recorded way round:
      resolve it the same way coveredBlockIds does — the shorter
@@ -1063,9 +1118,33 @@ export function clipServicePath(
   const crossesMissing = oriented.missingAtKm?.some(km =>
     crosses(km) || (isLoop && crosses(km + oriented.arcKm)),
   ) ?? false;
+  /* Reasons, split (subtask 4066): the legs' own reasons, a far
+     endpoint projection, a crossed missing segment, and a shape
+     gap over the cutoff (a latitude-0 hole inside a leg, or a
+     jump between legs). `approximate` stays exactly the union
+     the old boolean reported, so distances and coverage keep
+     their meaning; only the drawing decision gets finer. */
+  const approximateReasons = new Set<ApproximateReason>();
+  for (const leg of legs) {
+    for (const reason of leg.approximateReasons ?? []) {
+      approximateReasons.add(reason);
+    }
+    /* A hand-built leg flagged approximate without reasons is
+       treated as missing shape: never paint what we cannot
+       classify as a known stand-in. */
+    if (leg.approximate && !leg.approximateReasons?.length) {
+      approximateReasons.add("missing-shape");
+    }
+  }
+  if (
+    fromArc.distanceM > APPROXIMATE_PROJECTION_M ||
+    toArc.distanceM > APPROXIMATE_PROJECTION_M
+  ) {
+    approximateReasons.add("far-projection");
+  }
+  if (crossesMissing) approximateReasons.add("missing-shape");
   let previousEnd: LngLat | undefined;
-  const approximateShape = legs.some((leg) => {
-    if (leg.approximate) return true;
+  for (const leg of legs) {
     // The bundled rail asset uses latitude 0 for missing coordinates.
     let first: LngLat | undefined;
     let last: LngLat | undefined;
@@ -1075,25 +1154,25 @@ export function clipServicePath(
         skippedPoint = true;
         continue;
       }
-      if (skippedPoint && last && haversineKm(last, point) > MAX_CLIP_GAP_KM) return true;
+      if (skippedPoint && last && haversineKm(last, point) > MAX_CLIP_GAP_KM) {
+        approximateReasons.add("shape-gap");
+      }
       skippedPoint = false;
       first ??= point;
       last = point;
     }
-    if (!first || !last) return false;
+    if (!first || !last) continue;
     const start = leg.reversed ? last : first;
-    const gap = previousEnd !== undefined && haversineKm(previousEnd, start) > MAX_CLIP_GAP_KM;
+    if (previousEnd !== undefined && haversineKm(previousEnd, start) > MAX_CLIP_GAP_KM) {
+      approximateReasons.add("shape-gap");
+    }
     previousEnd = leg.reversed ? first : last;
-    return gap;
-  });
+  }
   return {
     legs,
     lengthKm: legs.reduce((sum, leg) => sum + leg.lengthKm, 0),
-    approximate:
-      fromArc.distanceM > APPROXIMATE_PROJECTION_M ||
-      toArc.distanceM > APPROXIMATE_PROJECTION_M ||
-      crossesMissing ||
-      approximateShape,
+    approximate: approximateReasons.size > 0,
+    approximateReasons: [...approximateReasons],
   };
 }
 

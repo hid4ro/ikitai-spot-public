@@ -141,8 +141,16 @@ export function diaryFeatures(items: readonly DiaryItem[]) {
         }
         drewRoute = true;
         reachLegStart(geometry.points[0]!);
+        /* A partial shape (subtask 4066: missing geometry, e.g.
+           the Chuo shape ends at Kanda) keeps its surviving legs
+           routed, but every bridge over the absent part — station
+           to shape head, part to part, shape tail to station —
+           is an unknown dotted connector, never a routed line
+           painted over geometry that does not exist. A known
+           stand-in shape is not partial and stays solid. */
+        const bridge = geometry.partial ? "unknown" as const : "routed" as const;
         for (const line of geometry.lines) {
-          reach(index, "train", line[0], "routed");
+          reach(index, "train", line[0], bridge);
           if (line.length >= 2) {
             features.push({
               type: "Feature", geometry: { type: "LineString", coordinates: line },
@@ -151,7 +159,7 @@ export function diaryFeatures(items: readonly DiaryItem[]) {
             last = line.at(-1);
           }
         }
-        reach(index, "train", geometry.points.at(-1), "routed");
+        reach(index, "train", geometry.points.at(-1), bridge);
         previousLegEnd = leg.to;
         geometry.points.forEach((coordinates, i, points) => {
           const endpoint = i === 0 || i === points.length - 1;

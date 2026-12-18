@@ -557,6 +557,7 @@ describe("save-time validation (review round 2)", () => {
     expect(isKnownMasterVersion("2026-11-26")).toBe(true);
     expect(isKnownMasterVersion("2026-11-27")).toBe(true);
     expect(isKnownMasterVersion("2026-12-10")).toBe(true);
+    expect(isKnownMasterVersion("2026-12-11")).toBe(true);
     // The reviewer's reproduction values.
     expect(isKnownMasterVersion("bogus")).toBe(false);
     expect(isKnownMasterVersion("")).toBe(false);
@@ -615,8 +616,7 @@ describe("save-time validation (review round 2)", () => {
       serviceExistsAtMasterVersion("keio-new-line", "2026-11-26"),
     ).toBe(false);
     // The 2026-12-10 master held keisei-matsudo — and not
-    // keisei-kanamachi, which first appears at the current
-    // version.
+    // keisei-kanamachi, which first appears at 2026-12-11.
     expect(
       serviceExistsAtMasterVersion("keisei-matsudo", "2026-12-10"),
     ).toBe(true);
@@ -624,7 +624,19 @@ describe("save-time validation (review round 2)", () => {
       serviceExistsAtMasterVersion("keisei-kanamachi", "2026-12-10"),
     ).toBe(false);
     expect(
+      serviceExistsAtMasterVersion("keisei-kanamachi", "2026-12-11"),
+    ).toBe(true);
+    expect(
       serviceExistsAtMasterVersion("keisei-kanamachi", SERVICE_MASTER_VERSION),
+    ).toBe(true);
+    // The 2026-12-11 master held keisei-kanamachi — and not
+    // tsukuba-express, which first appears at the current
+    // version (2026-12-18).
+    expect(
+      serviceExistsAtMasterVersion("tsukuba-express", "2026-12-11"),
+    ).toBe(false);
+    expect(
+      serviceExistsAtMasterVersion("tsukuba-express", SERVICE_MASTER_VERSION),
     ).toBe(true);
     // Unknown versions and unknown services hold nothing.
     expect(serviceExistsAtMasterVersion("keio", "bogus")).toBe(false);

@@ -179,7 +179,8 @@ export type ServiceMasterEntry = {
 
 /* Bump when any entry's segments change OR a service is added
    (or removed). In practice additions are what has bumped it:
-   keisei-matsudo at 2026-12-10, keisei-kanamachi at 2026-12-11.
+   keisei-matsudo at 2026-12-10, keisei-kanamachi at 2026-12-11,
+   tsukuba-express at 2026-12-18.
    Full rides keep the version they were recorded at, so a later
    extension never silently claims a stretch the rider never
    rode, and serviceExistsAtMasterVersion must be able to tell
@@ -191,7 +192,7 @@ export type ServiceMasterEntry = {
    It is only ever compared for equality — never parsed or
    ordered — so a second bump on the same day appends a serial
    instead of reusing the date: "2026-12-11.2", then ".3". */
-export const SERVICE_MASTER_VERSION = "2026-12-11";
+export const SERVICE_MASTER_VERSION = "2026-12-18";
 
 const N02_SOURCE = "国土数値情報「鉄道データ」N02（2025年度版）";
 const LEDGER_SOURCE = "location-trivia/seen_lines.md（台帳の乗車記録）";
@@ -1915,8 +1916,10 @@ export const MIGRATED_RIDES: Readonly<Record<string, RestoredRide>> = {};
      2026-11-27. keisei-matsudo (the first generated entry) first
      appears at 2026-12-10, so it is NOT
      in the 2026-11-27 record below. keisei-kanamachi first
-     appears at SERVICE_MASTER_VERSION (2026-12-11), so it is
-     NOT in the 2026-12-10 record below. */
+     appears at 2026-12-11, so it is NOT in the 2026-12-10
+     record below. tsukuba-express first appears at
+     SERVICE_MASTER_VERSION (2026-12-18), so it is NOT in the
+     2026-12-11 record below. */
 export type MasterVersionRecord = {
   version: string;
   serviceIds: readonly string[];
@@ -1989,6 +1992,26 @@ export const MASTER_VERSION_HISTORY: readonly MasterVersionRecord[] = [
       "tobu-noda",
       "keio-new-line",
       "keisei-matsudo",
+    ],
+  },
+  {
+    version: "2026-12-11",
+    serviceIds: [
+      "jr-musashino",
+      "jr-musashino-omiya",
+      "jr-shimousa",
+      "hokuso",
+      "jr-chuo-rapid",
+      "jr-sobu-rapid",
+      "jr-sobu-local",
+      "keio",
+      "jr-saikyo",
+      "rinkai",
+      "yamanote",
+      "tobu-noda",
+      "keio-new-line",
+      "keisei-matsudo",
+      "keisei-kanamachi",
     ],
   },
 ];
